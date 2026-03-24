@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>ระบบเบิกเงิน FULL</title>
+
+<style>
+body { font-family: Arial; margin:10px; }
+input,select,button,textarea { margin:4px; padding:6px; }
+table { width:100%; border-collapse: collapse; margin-top:10px; }
+td,th { border:1px solid #ccc; padding:6px; text-align:center; }
+
+@media (max-width:600px){
+  input,select,button { width:100%; }
+}
+
+@media print {
+  input,select,button,textarea { display:none; }
+}
+</style>
+</head>
+
+<body>
+
+<h2>💰 ระบบเบิกเงิน</h2>
+
+<!-- ฟอร์ม -->
+<input id="name" placeholder="รายการ">
+
+<select id="department">
+<option value="">-- เลือกแผนก --</option>
+<option>ฝกพ.พล.1 รอ.</option>
+<option>ฝขว.พล.1 รอ.</option>
+<option>ฝยก.พล.1 รอ.</option>
+<option>ฝกบ.พล.1 รอ.</option>
+<option>ฝกร.พล.1 รอ.</option>
+<option>ฝกม.พล.1 รอ.</option>
+<option>ฝพธ.พล.1 รอ.</option>
+<option>กอง พธ.1.</option>
+<option>กอง สพบ.1.</option>
+<option>ร้อย ลว.ไกล.1.</option>
+<option>ร้อย ม.(ลว.) 1.</option>
+<option>ร้อย บก.พล.1 รอ.</option>
+<option>ร้อย สห.สนาม.3 พัน.สห.12.</option>
+<option>ชสบ.1</option>
+</select>
+
+<input id="amount" type="number" placeholder="จำนวนเงิน">
+<input id="docNo" placeholder="เลขที่ฎีกา (auto)">
+<input id="requestDate" type="date">
+<input id="payDate" type="date">
+<textarea id="note" placeholder="หมายเหตุ"></textarea>
+
+<button onclick="saveForm()" id="btn">เพิ่ม</button>
+
+<hr>
+
+<!-- Filter -->
+🔍 ค้นหา:
+<input id="search" oninput="render()" placeholder="เลขที่ฎีกา / รายการ">
+
+<select id="filterDept" onchange="render()">
+<option value="">ทุกแผนก</option>
+</select>
+
+<select id="filterStatus" onchange="render()">
+<option value="">ทุกสถานะ</option>
+<option value="paid">จ่ายแล้ว</option>
+<option value="unpaid">ยังไม่จ่าย</option>
+</select>
+
+<button onclick="exportExcel()">📥 Excel</button>
+<button onclick="window.print()">📄 พิมพ์</button>
+
+<h3>💰 ยอดรวม: <span id="total">0</span> บาท</h3>
+
+<h3>📊 สรุปตามแผนก</h3>
+<div id="summary"></div>
+
+<table>
+<thead>
+<tr>
+<th>ลำดับ</th>
+<th>เลขเอกสาร</th>
+<th>เลขที่ฎีกา</th>
+<th>รายการ</th>
+<th>แผนก</th>
+<th>เงิน</th>
+<th>วางเบิก</th>
+<th>จ่าย</th>
+<th>สถานะ</th>
+<th>จัดการ</th>
+</tr>
+</thead>
+<tbody id="tb"></tbody>
+</table>
+
+<script>
+let data = JSON.parse(localStorage.getItem("money")) || [];
+let editIndex = -1;
+
+/* 🔢 generate */
+function genDocNo(){
+  return "BE-" + String(data.length+1).padStart(3,"0");
+}
+function genDika(){
+  let y = new Date().getFullYear()+543;
+  return String(data.length+1).padStart(3,"0") + "/" + y;
+}
+
+/* ➕ save */
+function saveForm(){
+  let item = {
+    doc: genDocNo(),
+    dika: docNo.value || genDika(),
+    name: name.value,
+    dept: department.value,
+    amount: amount.value,
+    req: requestDate.value,
+    pay: payDate.value,
+    note: note.value
+  };
+
+  if(!item.name || !item.dept) return alert("กรอกข้อมูล");
+
+  if(editIndex==-1) data.push(item);
+  else { data[editIndex]=item; editIndex=-1; btn.innerText="เพิ่ม"; }
+
+  localStorage.setItem("money", JSON.stringify(data));
+  clearForm();
+  render();
+}
+
+function clearForm(){
+  name.value=""; department.value=""; amount.value="";
+  docNo.value=""; requestDate.value=""; payDate.value=""; note.value="";
+}
+
+/* 🔄 render */
+function render(){
+  tb.innerHTML="";
+  let total=0;
+  let summary={};
+
+  let searchVal = search.value.toLowerCase();
+  let fDept = filterDept.value;
+  let fStatus = filterStatus.value;
+
+  data.forEach((d,i)=>{
+
+    let status = d.pay ? "paid" : "unpaid";
+
+    if(searchVal && !d.name.toLowerCase().includes(searchVal) && !d.dika.includes(searchVal)) return;
+    if(fDept && d.dept!==fDept) return;
+    if(fStatus && status!==fStatus) return;
+
+    let r = tb.insertRow();
+
+    r.insertCell(0).innerText=i+1;
+    r.insertCell(1).innerText=d.doc;
+    r.insertCell(2).innerText=d.dika;
+    r.insertCell(3).innerText=d.name;
+    r.insertCell(4).innerText=d.dept;
+    r.insertCell(5).innerText=d.amount;
+    r.insertCell(6).innerText=d.req;
+    r.insertCell(7).innerText=d.pay;
+    r.insertCell(8).innerText=status=="paid"?"จ่ายแล้ว":"ยังไม่จ่าย";
+
+    let act = r.insertCell(9);
+
+    let e = document.createElement("button");
+    e.innerText="แก้ไข";
+    e.onclick=()=>edit(i);
+
+    let del = document.createElement("button");
+    del.innerText="ลบ";
+    del.onclick=()=>{ data.splice(i,1); save(); render(); };
+
+    act.appendChild(e);
+    act.appendChild(del);
+
+    total += Number(d.amount);
+
+    summary[d.dept]=(summary[d.dept]||0)+Number(d.amount);
+  });
+
+  totalEl.innerText=total;
+
+  let s="";
+  for(let k in summary){
+    s += k + " : " + summary[k] + " บาท<br>";
+  }
+  summaryDiv.innerHTML=s;
+
+  loadDept();
+}
+
+/* ✏️ edit */
+function edit(i){
+  let d=data[i];
+  name.value=d.name;
+  department.value=d.dept;
+  amount.value=d.amount;
+  docNo.value=d.dika;
+  requestDate.value=d.req;
+  payDate.value=d.pay;
+  note.value=d.note;
+
+  editIndex=i;
+  btn.innerText="อัปเดต";
+}
+
+function save(){
+  localStorage.setItem("money", JSON.stringify(data));
+}
+
+/* 📥 excel */
+function exportExcel(){
+  let csv="ลำดับ,เลขเอกสาร,เลขที่ฎีกา,รายการ,แผนก,เงิน\n";
+  data.forEach((d,i)=>{
+    csv+=`${i+1},${d.doc},${d.dika},${d.name},${d.dept},${d.amount}\n`;
+  });
+
+  let blob=new Blob([csv]);
+  let a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="report.csv";
+  a.click();
+}
+
+/* โหลดแผนก filter */
+function loadDept(){
+  let set=new Set(data.map(d=>d.dept));
+  filterDept.innerHTML='<option value="">ทุกแผนก</option>';
+  set.forEach(d=>{
+    let o=new Option(d,d);
+    filterDept.add(o);
+  });
+}
+
+render();
+</script>
+
+</body>
+</html>
